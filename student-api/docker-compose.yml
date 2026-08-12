@@ -1,0 +1,50 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: mysql-student-api
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: student_api
+    ports:
+      # <พอร์ตบนเครื่องเรา>:<พอร์ตใน container>
+      - "3306:3306"
+    volumes:
+      # เก็บไฟล์ข้อมูลจริงของ MySQL ไว้ใน named volume
+      # ข้อมูลจะไม่หายแม้ลบ container (หายเมื่อสั่ง docker compose down -v เท่านั้น)
+      - mysql-data:/var/lib/mysql
+      # ไฟล์ .sql ในโฟลเดอร์นี้จะถูกรันอัตโนมัติ "ครั้งแรกที่สร้าง container" เท่านั้น
+      # เรียงตามชื่อไฟล์: schema.sql -> seed.sql
+      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - ./seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro
+    healthcheck:
+      # ให้ Docker เช็คว่า MySQL พร้อมรับ connection จริงหรือยัง
+      # ต้องใช้ 127.0.0.1 (TCP) ไม่ใช่ localhost (unix socket) เพราะตอนรันไฟล์ init
+      # MySQL จะเปิด "เซิร์ฟเวอร์ชั่วคราว" ที่รับเฉพาะ socket — ถ้าเช็คผ่าน socket
+      # จะขึ้น healthy ตั้งแต่ตอนนั้น ทั้งที่ยังต่อจากภายนอกไม่ได้
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-prootpassword"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # GUI จัดการฐานข้อมูลผ่านเบราว์เซอร์ (ทางเลือก ใช้แทน MySQL Workbench/DBeaver)
+  phpmyadmin:
+    image: phpmyadmin:5
+    container_name: phpmyadmin-student-api
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        # รอจนกว่า healthcheck ของ mysql จะผ่านก่อนค่อยสตาร์ต
+        condition: service_healthy
+    environment:
+      # ชื่อ host ที่นี่คือ "ชื่อ service" ในไฟล์นี้ ไม่ใช่ localhost
+      # เพราะสอง container คุยกันผ่าน network ภายในของ compose
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      UPLOAD_LIMIT: 64M
+    ports:
+      # เปิดเบราว์เซอร์ที่ http://localhost:8080
+      - "8080:80"
+
+volumes:
+  mysql-data:
